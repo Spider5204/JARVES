@@ -1,249 +1,1020 @@
 (() => {
   "use strict";
+
   const cfg = window.WORKVAULT_CONFIG;
   if (!window.supabase?.createClient || !cfg) {
     document.body.textContent = "WorkVault configuration or Supabase library failed to load.";
     return;
   }
+  if (!window.XLSX) {
+    document.body.textContent = "The spreadsheet engine could not load. Refresh the page and check your internet connection.";
+    return;
+  }
+
   const db = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_PUBLISHABLE_KEY);
   const bucket = cfg.STORAGE_BUCKET || "workvault-files";
-  const $ = s => document.querySelector(s);
-  const state = { user:null, view:"files", folder:null, item:null, sheet:[], dirty:false, blob:null, blobUrl:null };
-  const allowed = new Set("pdf doc docx txt md rtf csv xls xlsx ppt pptx png jpg jpeg gif webp zip".split(" "));
-
-  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-  const toast = (msg, bad=false) => {
-    $("#toast").textContent=msg; $("#toast").classList.toggle("bad",bad); $("#toast").classList.remove("hidden");
-    clearTimeout(window.wvToast); window.wvToast=setTimeout(()=>$("#toast").classList.add("hidden"),3500);
+  const $ = (selector) => document.querySelector(selector);
+  const state = {
+    user: null,
+    view: "files",
+    folder: null,
+    item: null,
+    editorKind: null,
+    workbook: null,
+    activeSheet: null,
+    selectedCell: { r: 0, c: 0 },
+    sheet: [],
+    dirty: false,
+    importedFile: null,
+    blob: null,
+    blobUrl: null,
+    clipboard: ""
   };
-  const authMessage = (msg,bad=false) => { $("#authMessage").textContent=msg; $("#authMessage").classList.toggle("bad-text",bad); };
-  const dirty = yes => { state.dirty=yes; $("#saveState").textContent=yes?"Unsaved changes":"Saved"; $("#saveState").classList.toggle("unsaved",yes); };
 
-  function showAuth(message="") {
-    state.user=null; $("#appView").classList.add("hidden"); $("#editorView").classList.add("hidden");
-    $("#authView").classList.remove("hidden"); authMessage(message);
+  const allowed = new Set("pdf doc docx txt md rtf csv xls xlsx ppt pptx png jpg jpeg gif webp zip".split(" "));
+  const spreadsheetExtensions = new Set(["csv", "xls", "xlsx"]);
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
   }
+
+  function notify(message, bad = false) {
+    const toast = $("#toast");
+    toast.textContent = message;
+    toast.classList.toggle("bad", bad);
+    toast.classList.remove("hidden");
+    clearTimeout(window.workVaultToastTimer);
+    window.workVaultToastTimer = setTimeout(() => toast.classList.add("hidden"), 3500);
+  }
+
+  function authMessage(message, bad = false) {
+    $("#authMessage").textContent = message;
+    $("#authMessage").classList.toggle("bad-text", bad);
+  }
+
+  function markDirty(value) {
+    state.dirty = value;
+    $("#saveState").textContent = value ? "Unsaved changes" : "Saved";
+    $("#saveState").classList.toggle("unsaved", value);
+    if ($("#sheetStatus")) $("#sheetStatus").textContent = value ? "Changes not saved" : "Ready";
+  }
+
+  function showAuth(message = "") {
+    state.user = null;
+    $("#appView").classList.add("hidden");
+    $("#editorView").classList.add("hidden");
+    $("#authView").classList.remove("hidden");
+    authMessage(message);
+  }
+
   function showApp(user) {
-    state.user=user; $("#authView").classList.add("hidden"); $("#editorView").classList.add("hidden"); $("#appView").classList.remove("hidden");
-    $("#userEmail").textContent=user.email||"Signed in"; $("#userAvatar").textContent=(user.email||"U").slice(0,1).toUpperCase();
+    state.user = user;
+    $("#authView").classList.add("hidden");
+    $("#editorView").classList.add("hidden");
+    $("#appView").classList.remove("hidden");
+    $("#userEmail").textContent = user.email || "Signed in";
+    $("#userAvatar").textContent = (user.email || "U").slice(0, 1).toUpperCase();
     loadItems();
   }
 
-  let authMode="signin";
-  $("#toggleAuth").onclick=()=>{
-    authMode=authMode==="signin"?"signup":"signin";
-    const sign=authMode==="signup";
-    $("#authTitle").textContent=sign?"Create your account":"Welcome back";
-    $("#authDescription").textContent=sign?"Create an account for your private workspace.":"Sign in to access your documents and files.";
-    $("#authSubmit").textContent=sign?"Create account":"Sign in";
-    $("#authPassword").autocomplete=sign?"new-password":"current-password";
+  let authMode = "signin";
+  $("#toggleAuth").addEventListener("click", () => {
+    authMode = authMode === "signin" ? "signup" : "signin";
+    const signup = authMode === "signup";
+    $("#authTitle").textContent = signup ? "Create your account" : "Welcome back";
+    $("#authDescription").textContent = signup
+      ? "Create an account for your private workspace."
+      : "Sign in to access your documents and files.";
+    $("#authSubmit").textContent = signup ? "Create account" : "Sign in";
+    $("#authPassword").autocomplete = signup ? "new-password" : "current-password";
     authMessage("");
-  };
-  $("#authForm").onsubmit=async e=>{
-    e.preventDefault(); const email=$("#authEmail").value.trim(), password=$("#authPassword").value;
-    const b=$("#authSubmit"); b.disabled=true; authMessage(authMode==="signup"?"Creating account…":"Signing in…");
-    try {
-      if(authMode==="signup") {
-        const {data,error}=await db.auth.signUp({email,password,options:{emailRedirectTo:location.href.split("#")[0]}});
-        if(error) throw error;
-        if(data.session) showApp(data.user);
-        else authMessage("Account created. Check your email for the verification link, then sign in here.");
-      } else {
-        const {data,error}=await db.auth.signInWithPassword({email,password}); if(error) throw error; showApp(data.user);
-      }
-    } catch(err) { authMessage(err.message||"Authentication failed.",true); }
-    finally { b.disabled=false; }
-  };
-  $("#forgotPassword").onclick=async()=>{
-    const email=$("#authEmail").value.trim(); if(!email) return authMessage("Enter your email address first.",true);
-    const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.href.split("#")[0]});
-    authMessage(error?error.message:"Password reset instructions have been sent if this email belongs to an account.",!!error);
-  };
-  $("#signOut").onclick=async()=>{const {error}=await db.auth.signOut();if(error)toast(error.message,true);else showAuth("Signed out.");};
+  });
 
-  function fileIcon(x) {
-    if(x.kind==="folder")return ["▰","folder"];
-    if(x.kind==="document")return ["▤","doc"];
-    if(x.kind==="spreadsheet")return ["▦","sheet"];
-    const ext=(x.name.split(".").pop()||"").toLowerCase();
-    if(ext==="pdf")return ["PDF","pdf"];
-    if(["csv","xls","xlsx"].includes(ext))return ["XLS","sheet"];
-    if(["doc","docx","txt","md","rtf"].includes(ext))return ["DOC","doc"];
-    return ["↧","file"];
+  $("#authForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const email = $("#authEmail").value.trim();
+    const password = $("#authPassword").value;
+    const button = $("#authSubmit");
+    button.disabled = true;
+    authMessage(authMode === "signup" ? "Creating account…" : "Signing in…");
+    try {
+      if (authMode === "signup") {
+        const { data, error } = await db.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: window.location.href.split("#")[0] }
+        });
+        if (error) throw error;
+        if (data.session) showApp(data.user);
+        else authMessage("Account created. Check your email for the verification link, then sign in.");
+      } else {
+        const { data, error } = await db.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        showApp(data.user);
+      }
+    } catch (error) {
+      authMessage(error.message || "Authentication failed.", true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $("#forgotPassword").addEventListener("click", async () => {
+    const email = $("#authEmail").value.trim();
+    if (!email) return authMessage("Enter your email address first.", true);
+    const { error } = await db.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.href.split("#")[0]
+    });
+    authMessage(
+      error ? error.message : "Password reset instructions have been sent if this email belongs to an account.",
+      !!error
+    );
+  });
+
+  $("#signOut").addEventListener("click", async () => {
+    const { error } = await db.auth.signOut();
+    if (error) notify(error.message, true);
+    else showAuth("You have signed out.");
+  });
+
+  function fileIcon(item) {
+    if (item.kind === "folder") return ["▰", "folder"];
+    if (item.kind === "document") return ["▤", "doc"];
+    if (item.kind === "spreadsheet") return ["▦", "sheet"];
+    const extension = (item.name.split(".").pop() || "").toLowerCase();
+    if (extension === "pdf") return ["PDF", "pdf"];
+    if (["xls", "xlsx", "csv"].includes(extension)) return ["XLS", "sheet"];
+    if (["doc", "docx", "txt", "rtf", "md"].includes(extension)) return ["DOC", "doc"];
+    return ["↧", "file"];
   }
 
-  async function breadcrumbs() {
-    const root=$("#breadcrumbs"); root.innerHTML="";
-    const add=(name,fn,current=false)=>{
-      if(root.childElementCount){const sep=document.createElement("span");sep.textContent="/";sep.className="crumb-sep";root.append(sep);}
-      if(current){const span=document.createElement("span");span.textContent=name;span.className="crumb-current";root.append(span);}
-      else {const b=document.createElement("button");b.className="crumb-button";b.textContent=name;b.onclick=fn;root.append(b);}
-    };
-    add("All files",()=>{state.folder=null;state.view="files";loadItems();});
-    const trail=[];let id=state.folder;
-    while(id&&trail.length<30){
-      const {data,error}=await db.from("workvault_items").select("id,name,parent_id").eq("id",id).eq("user_id",state.user.id).maybeSingle();
-      if(error||!data)break;trail.unshift(data);id=data.parent_id;
+  async function loadBreadcrumbs() {
+    const container = $("#breadcrumbs");
+    const trail = [];
+    let cursor = state.folder;
+    while (cursor && trail.length < 30) {
+      const { data, error } = await db.from("workvault_items")
+        .select("id,name,parent_id")
+        .eq("id", cursor)
+        .eq("user_id", state.user.id)
+        .maybeSingle();
+      if (error || !data) break;
+      trail.unshift(data);
+      cursor = data.parent_id;
     }
-    trail.forEach((f,i)=>add(f.name,()=>{state.folder=f.id;loadItems();},i===trail.length-1));
+
+    container.innerHTML = "";
+    const root = document.createElement("button");
+    root.className = "crumb-button";
+    root.textContent = "All files";
+    root.onclick = () => { state.folder = null; state.view = "files"; loadItems(); };
+    container.append(root);
+    trail.forEach((folder, index) => {
+      const separator = document.createElement("span");
+      separator.className = "crumb-sep";
+      separator.textContent = "/";
+      container.append(separator);
+      if (index === trail.length - 1) {
+        const current = document.createElement("span");
+        current.className = "crumb-current";
+        current.textContent = folder.name;
+        container.append(current);
+      } else {
+        const button = document.createElement("button");
+        button.className = "crumb-button";
+        button.textContent = folder.name;
+        button.onclick = () => { state.folder = folder.id; loadItems(); };
+        container.append(button);
+      }
+    });
   }
 
   async function loadItems() {
-    if(!state.user)return;
-    const area=$("#fileArea");area.innerHTML='<div class="loading-state">Loading…</div>';
-    const term=$("#searchInput").value.trim();
-    let q=db.from("workvault_items").select("*").eq("user_id",state.user.id);
-    if(term){q=q.ilike("name","%"+term+"%");$("#pageTitle").textContent="Search results";}
-    else if(state.view==="favorites"){q=q.eq("favorite",true);$("#pageTitle").textContent="Favourites";}
-    else {q=state.folder?q.eq("parent_id",state.folder):q.is("parent_id",null);$("#pageTitle").textContent=state.folder?"Folder contents":"All files";}
-    const {data,error}=await q.order("kind").order("name");
-    if(error){
-      area.innerHTML='<div class="setup-warning"><h2>Finish connecting Supabase</h2><p>Run <b>supabase/schema.sql</b> in Supabase Dashboard → SQL Editor, then reload this page.</p></div><p class="small-error"></p>';
-      area.querySelector(".small-error").textContent=error.message;return;
+    if (!state.user) return;
+    const area = $("#fileArea");
+    area.innerHTML = '<div class="loading-state">Loading…</div>';
+    const term = $("#searchInput").value.trim();
+    let query = db.from("workvault_items").select("*").eq("user_id", state.user.id);
+
+    if (term) {
+      query = query.ilike("name", "%" + term.replace(/[%_]/g, "\\$&") + "%");
+      $("#pageTitle").textContent = "Search results";
+    } else if (state.view === "favorites") {
+      query = query.eq("favorite", true);
+      $("#pageTitle").textContent = "Favourites";
+    } else {
+      query = state.folder ? query.eq("parent_id", state.folder) : query.is("parent_id", null);
+      $("#pageTitle").textContent = state.folder ? "Folder contents" : "All files";
     }
-    await breadcrumbs();
-    if(!data?.length){
-      area.innerHTML='<div class="empty-state"><div class="empty-art">▱</div><h2>Your workspace is ready</h2><p>Create a folder, document or spreadsheet, or upload your existing files.</p><button class="button primary" id="emptyCreate">＋ Create something</button></div>';
-      $("#emptyCreate").onclick=openCreate;return;
+
+    const { data: items, error } = await query.order("kind").order("name");
+    if (error) {
+      area.innerHTML = '<div class="setup-warning"><h2>Supabase setup is not finished</h2><p>Run <strong>supabase/schema.sql</strong> in your Supabase SQL Editor, then reload this page.</p><p class="small-error"></p></div>';
+      area.querySelector(".small-error").textContent = error.message;
+      return;
     }
-    area.innerHTML='<div class="section-heading"><b>'+(term?"Search matches":state.view==="favorites"?"Your favourites":"Your files")+'</b><span>'+data.length+' items</span></div><div class="file-grid">'+data.map(x=>{
-      const [symbol,kind]=fileIcon(x);
-      return '<article class="file-card"><div class="file-card-top"><span class="kind-icon '+kind+'">'+symbol+'</span><button class="favorite-button '+(x.favorite?"on":"")+'" data-fav="'+esc(x.id)+'">'+(x.favorite?"★":"☆")+'</button></div><button class="file-name" data-open="'+esc(x.id)+'">'+esc(x.name)+'</button><div class="file-meta">'+esc(x.kind)+' · '+new Date(x.updated_at).toLocaleDateString()+'</div><div class="file-actions"><button data-open="'+esc(x.id)+'">Open</button><button data-rename="'+esc(x.id)+'">Rename</button><button data-delete="'+esc(x.id)+'">Delete</button></div></article>';
-    }).join("")+'</div>';
-    area.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openItem(b.dataset.open));
-    area.querySelectorAll("[data-fav]").forEach(b=>b.onclick=()=>favorite(b.dataset.fav));
-    area.querySelectorAll("[data-rename]").forEach(b=>b.onclick=()=>rename(b.dataset.rename));
-    area.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>removeItem(b.dataset.delete));
+
+    await loadBreadcrumbs();
+    const list = items || [];
+    if (!list.length) {
+      area.innerHTML = '<div class="empty-state"><div class="empty-art">▱</div><h2>Your workspace is ready</h2><p>Create a folder, start a document or spreadsheet, or upload your existing files.</p><button class="button primary" id="emptyCreate" type="button">＋ Create something</button></div>';
+      $("#emptyCreate").onclick = openCreate;
+      return;
+    }
+
+    area.innerHTML = '<div class="section-heading"><b>' +
+      (term ? "Search matches" : state.view === "favorites" ? "Your favourites" : "Your files") +
+      '</b><span>' + list.length + ' item' + (list.length === 1 ? "" : "s") + '</span></div><div class="file-grid">' +
+      list.map((item) => {
+        const [symbol, kind] = fileIcon(item);
+        return '<article class="file-card"><div class="file-card-top"><span class="kind-icon ' + kind + '">' + symbol +
+          '</span><button class="favorite-button ' + (item.favorite ? "on" : "") + '" data-fav="' + esc(item.id) + '">' +
+          (item.favorite ? "★" : "☆") + '</button></div><button class="file-name" data-open="' + esc(item.id) + '">' +
+          esc(item.name) + '</button><div class="file-meta">' + esc(item.kind) + ' · ' +
+          new Date(item.updated_at).toLocaleDateString() + '</div><div class="file-actions">' +
+          '<button data-open="' + esc(item.id) + '">Open</button><button data-rename="' + esc(item.id) +
+          '">Rename</button><button data-delete="' + esc(item.id) + '">Delete</button></div></article>';
+      }).join("") + '</div>';
+
+    area.querySelectorAll("[data-open]").forEach((button) => button.onclick = () => openItem(button.dataset.open));
+    area.querySelectorAll("[data-fav]").forEach((button) => button.onclick = () => toggleFavorite(button.dataset.fav));
+    area.querySelectorAll("[data-rename]").forEach((button) => button.onclick = () => renameItem(button.dataset.rename));
+    area.querySelectorAll("[data-delete]").forEach((button) => button.onclick = () => deleteItem(button.dataset.delete));
   }
 
-  async function create(kind) {
-    const def={folder:"New folder",document:"Untitled document",spreadsheet:"Untitled spreadsheet"};
-    const name=prompt(kind==="folder"?"Folder name:":kind==="document"?"Document name:":"Spreadsheet name:",def[kind]);
-    if(!name?.trim())return;
-    const content=kind==="document"?"<h2>Untitled document</h2><p>Start writing here…</p>":kind==="spreadsheet"?JSON.stringify(Array.from({length:10},()=>Array(6).fill(""))):null;
-    const {data,error}=await db.from("workvault_items").insert({user_id:state.user.id,parent_id:state.folder,name:name.trim(),kind,content}).select().single();
-    if(error)return toast(error.message,true);
+  function openCreate() { $("#createDialog").classList.remove("hidden"); }
+
+  async function createItem(kind) {
+    const defaults = { folder: "New folder", document: "Untitled document", spreadsheet: "Book1" };
+    const name = window.prompt(
+      kind === "folder" ? "Folder name:" : kind === "document" ? "Document name:" : "Spreadsheet name:",
+      defaults[kind]
+    );
+    if (!name || !name.trim()) return;
+
+    let content = null;
+    if (kind === "document") content = "<h2>Untitled document</h2><p>Start writing here…</p>";
+    if (kind === "spreadsheet") {
+      const initial = Array.from({ length: 40 }, () => Array(20).fill(""));
+      content = JSON.stringify({ format: "workvault-grid-v1", sheets: [{ name: "Sheet1", data: initial }] });
+    }
+
+    const { data, error } = await db.from("workvault_items").insert({
+      user_id: state.user.id,
+      parent_id: state.folder,
+      name: name.trim(),
+      kind,
+      content
+    }).select().single();
+
+    if (error) return notify(error.message, true);
     $("#createDialog").classList.add("hidden");
-    if(kind==="folder")loadItems();else openItem(data.id);
+    if (kind === "folder") loadItems();
+    else openItem(data.id);
+  }
+
+  function makeWorkbookFromSavedContent(content) {
+    let saved;
+    try { saved = JSON.parse(content || "[]"); } catch (_) { saved = []; }
+    const workbook = XLSX.utils.book_new();
+
+    if (Array.isArray(saved)) {
+      const sheet = XLSX.utils.aoa_to_sheet(saved.length ? saved : [[""]]);
+      XLSX.utils.book_append_sheet(workbook, sheet, "Sheet1");
+    } else if (saved && Array.isArray(saved.sheets)) {
+      saved.sheets.forEach((entry, index) => {
+        const sheet = XLSX.utils.aoa_to_sheet(
+          Array.isArray(entry.data) && entry.data.length ? entry.data : [[""]]
+        );
+        const baseName = String(entry.name || ("Sheet" + (index + 1))).slice(0, 31);
+        let name = baseName || ("Sheet" + (index + 1));
+        let suffix = 1;
+        while (workbook.SheetNames.includes(name)) {
+          const tail = "_" + suffix++;
+          name = baseName.slice(0, 31 - tail.length) + tail;
+        }
+        XLSX.utils.book_append_sheet(workbook, sheet, name);
+      });
+    } else {
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([[""]]), "Sheet1");
+    }
+
+    if (!workbook.SheetNames.length) XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([[""]]), "Sheet1");
+    return workbook;
+  }
+
+  function worksheetToSavedData(workbook) {
+    return {
+      format: "workvault-grid-v1",
+      sheets: workbook.SheetNames.map((name) => {
+        const worksheet = workbook.Sheets[name];
+        const range = worksheet["!ref"] ? XLSX.utils.decode_range(worksheet["!ref"]) : { s: { r: 0, c: 0 }, e: { r: 39, c: 19 } };
+        const data = [];
+        for (let row = range.s.r; row <= range.e.r; row++) {
+          const values = [];
+          for (let col = range.s.c; col <= range.e.c; col++) {
+            const cell = worksheet[XLSX.utils.encode_cell({ r: row, c: col })];
+            values.push(cell ? (cell.f ? "=" + cell.f : cell.v ?? "") : "");
+          }
+          data.push(values);
+        }
+        return { name, data };
+      })
+    };
   }
 
   async function openItem(id) {
-    const {data:x,error}=await db.from("workvault_items").select("*").eq("id",id).eq("user_id",state.user.id).single();
-    if(error)return toast(error.message,true);
-    if(x.kind==="folder"){state.folder=x.id;state.view="files";$("#searchInput").value="";loadItems();return;}
-    if(x.kind==="file"){return openFile(x);}
-    state.item=x;state.sheet=[];
-    $("#appView").classList.add("hidden");$("#editorView").classList.remove("hidden");$("#editorName").value=x.name;
-    const doc=x.kind==="document";
-    $("#documentEditor").classList.toggle("hidden",!doc);$("#documentToolbar").classList.toggle("hidden",!doc);
-    $("#spreadsheetEditor").classList.toggle("hidden",doc);
-    if(doc)$("#documentEditor").innerHTML=window.DOMPurify?DOMPurify.sanitize(x.content||"",{USE_PROFILES:{html:true}}):esc(x.content||"");
-    else {try{state.sheet=JSON.parse(x.content||"[]");}catch(_){state.sheet=[];}if(!Array.isArray(state.sheet)||!state.sheet.length)state.sheet=Array.from({length:10},()=>Array(6).fill(""));renderSheet();}
+    const { data: item, error } = await db.from("workvault_items")
+      .select("*").eq("id", id).eq("user_id", state.user.id).single();
+    if (error) return notify(error.message, true);
+
+    if (item.kind === "folder") {
+      state.folder = item.id;
+      state.view = "files";
+      $("#searchInput").value = "";
+      return loadItems();
+    }
+
+    if (item.kind === "file") return openFile(item);
+
+    state.item = item;
+    state.importedFile = null;
+    state.editorKind = item.kind;
+    $("#appView").classList.add("hidden");
+    $("#editorView").classList.remove("hidden");
+    $("#editorName").value = item.name;
+
+    const isDocument = item.kind === "document";
+    $("#documentEditor").classList.toggle("hidden", !isDocument);
+    $("#documentToolbar").classList.toggle("hidden", !isDocument);
+    $("#spreadsheetEditor").classList.toggle("hidden", isDocument);
+
+    if (isDocument) {
+      $("#documentEditor").innerHTML = window.DOMPurify
+        ? DOMPurify.sanitize(item.content || "", { USE_PROFILES: { html: true } })
+        : esc(item.content || "");
+    } else {
+      state.workbook = makeWorkbookFromSavedContent(item.content);
+      state.activeSheet = state.workbook.SheetNames[0];
+      state.selectedCell = { r: 0, c: 0 };
+      renderWorkbook();
+    }
     markDirty(false);
   }
 
-  function markDirty(v){state.dirty=v;$("#saveState").textContent=v?"Unsaved changes":"Saved";$("#saveState").classList.toggle("unsaved",v);}
-  function renderSheet(){
-    $("#sheetTable").innerHTML=state.sheet.map((row,r)=>'<tr><th>'+(r+1)+'</th>'+row.map((v,c)=>'<td contenteditable="true" data-r="'+r+'" data-c="'+c+'">'+esc(v)+'</td>').join("")+'</tr>').join("");
-    $("#sheetTable").querySelectorAll("td").forEach(td=>td.oninput=()=>{state.sheet[+td.dataset.r][+td.dataset.c]=td.textContent||"";markDirty(true);});
-  }
-  async function saveItem(){
-    if(!state.item)return;const name=$("#editorName").value.trim();if(!name)return toast("Enter a name first.",true);
-    let content=state.item.kind==="document"?$("#documentEditor").innerHTML:JSON.stringify(state.sheet);
-    if(state.item.kind==="document"&&window.DOMPurify)content=DOMPurify.sanitize(content,{USE_PROFILES:{html:true}});
-    $("#saveButton").disabled=true;
-    const {error}=await db.from("workvault_items").update({name,content}).eq("id",state.item.id).eq("user_id",state.user.id);
-    $("#saveButton").disabled=false;if(error)return toast(error.message,true);
-    state.item.name=name;state.item.content=content;markDirty(false);toast("Saved successfully.");
-  }
-  async function closeEditor(){
-    if(state.dirty){if(confirm("Save your changes before leaving?")){await saveItem();if(state.dirty)return;}else if(!confirm("Discard unsaved changes?"))return;}
-    state.item=null;$("#editorView").classList.add("hidden");$("#appView").classList.remove("hidden");loadItems();
-  }
+  async function openFile(item) {
+    const extension = (item.name.split(".").pop() || "").toLowerCase();
+    const { data: blob, error } = await db.storage.from(bucket).download(item.storage_path);
+    if (error) return notify(error.message, true);
 
-  async function favorite(id){
-    const {data:x,error}=await db.from("workvault_items").select("favorite").eq("id",id).eq("user_id",state.user.id).single();
-    if(error)return toast(error.message,true);
-    const {error:e}=await db.from("workvault_items").update({favorite:!x.favorite}).eq("id",id).eq("user_id",state.user.id);
-    if(e)toast(e.message,true);else loadItems();
-  }
-  async function rename(id){
-    const {data:x,error}=await db.from("workvault_items").select("name").eq("id",id).eq("user_id",state.user.id).single();
-    if(error)return toast(error.message,true);
-    const name=prompt("New name:",x.name);if(!name?.trim())return;
-    const {error:e}=await db.from("workvault_items").update({name:name.trim()}).eq("id",id).eq("user_id",state.user.id);
-    if(e)toast(e.message,true);else loadItems();
-  }
-  async function removeItem(id){
-    const {data:x,error}=await db.from("workvault_items").select("*").eq("id",id).eq("user_id",state.user.id).single();
-    if(error)return toast(error.message,true);
-    if(x.kind==="folder"){
-      const {count,error:e}=await db.from("workvault_items").select("id",{count:"exact",head:true}).eq("user_id",state.user.id).eq("parent_id",id);
-      if(e)return toast(e.message,true);if(count)return toast("Folder is not empty. Delete its contents first.",true);
+    if (spreadsheetExtensions.has(extension)) {
+      try {
+        const bytes = await blob.arrayBuffer();
+        state.workbook = XLSX.read(bytes, {
+          type: "array",
+          cellStyles: true,
+          cellFormula: true,
+          cellDates: true,
+          dense: false
+        });
+        if (!state.workbook.SheetNames.length) throw new Error("This spreadsheet contains no worksheets.");
+        state.item = item;
+        state.importedFile = {
+          storagePath: item.storage_path,
+          extension,
+          originalName: item.name,
+          mimeType: item.mime_type || blob.type
+        };
+        state.editorKind = "spreadsheet";
+        state.activeSheet = state.workbook.SheetNames[0];
+        state.selectedCell = { r: 0, c: 0 };
+        $("#appView").classList.add("hidden");
+        $("#editorView").classList.remove("hidden");
+        $("#editorName").value = item.name;
+        $("#documentEditor").classList.add("hidden");
+        $("#documentToolbar").classList.add("hidden");
+        $("#spreadsheetEditor").classList.remove("hidden");
+        renderWorkbook();
+        markDirty(false);
+      } catch (parseError) {
+        notify("Could not read this spreadsheet: " + parseError.message, true);
+      }
+      return;
     }
-    if(!confirm('Delete "'+x.name+'"? This cannot be undone.'))return;
-    if(x.kind==="file"&&x.storage_path){const {error:e}=await db.storage.from(bucket).remove([x.storage_path]);if(e)return toast(e.message,true);}
-    const {error:e}=await db.from("workvault_items").delete().eq("id",id).eq("user_id",state.user.id);
-    if(e)toast(e.message,true);else{toast("Deleted");loadItems();}
-  }
 
-  function safeName(n){return n.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g,"_").replace(/^\.+/,"").slice(-150)||"upload";}
-  async function uploadFiles(files){
-    for(const f of files){
-      const ext=(f.name.split(".").pop()||"").toLowerCase();
-      if(!allowed.has(ext)){toast("Unsupported file type: "+f.name,true);continue;}
-      if(f.size>100*1024*1024){toast(f.name+" exceeds 100 MB.",true);continue;}
-      const path=state.user.id+"/"+crypto.randomUUID()+"/"+safeName(f.name);
-      const {error:u}=await db.storage.from(bucket).upload(path,f,{upsert:false,contentType:f.type||"application/octet-stream"});
-      if(u){toast("Upload failed: "+u.message,true);continue;}
-      const {error:e}=await db.from("workvault_items").insert({user_id:state.user.id,parent_id:state.folder,name:f.name,kind:"file",storage_path:path,mime_type:f.type||"application/octet-stream",size_bytes:f.size});
-      if(e){await db.storage.from(bucket).remove([path]);toast("Could not save file record: "+e.message,true);}else toast("Uploaded "+f.name);
+    state.blob = blob;
+    if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+    state.blobUrl = URL.createObjectURL(blob);
+    if (extension === "pdf") {
+      $("#previewName").textContent = item.name;
+      $("#pdfPreview").src = state.blobUrl;
+      $("#previewDialog").classList.remove("hidden");
+    } else {
+      const link = document.createElement("a");
+      link.href = state.blobUrl;
+      link.download = item.name;
+      link.click();
     }
-    $("#uploadInput").value="";loadItems();
-  }
-  async function openFile(item){
-    const {data,error}=await db.storage.from(bucket).download(item.storage_path);if(error)return toast(error.message,true);
-    state.blob=data;if(state.blobUrl)URL.revokeObjectURL(state.blobUrl);state.blobUrl=URL.createObjectURL(data);
-    if(item.name.toLowerCase().endsWith(".pdf")){
-      $("#previewName").textContent=item.name;$("#pdfPreview").src=state.blobUrl;$("#previewDialog").classList.remove("hidden");
-    }else{const a=document.createElement("a");a.href=state.blobUrl;a.download=item.name;a.click();}
-  }
-  function closePreview(){
-    $("#previewDialog").classList.add("hidden");$("#pdfPreview").removeAttribute("src");
-    if(state.blobUrl)URL.revokeObjectURL(state.blobUrl);state.blobUrl=null;state.blob=null;
   }
 
-  function openCreate(){$("#createDialog").classList.remove("hidden");}
-  $("#newButton").onclick=openCreate;
-  $("#closeCreate").onclick=()=>$("#createDialog").classList.add("hidden");
-  $("#createDialog").onclick=e=>{if(e.target===$("#createDialog"))$("#createDialog").classList.add("hidden");};
-  document.querySelectorAll("[data-create]").forEach(b=>b.onclick=()=>create(b.dataset.create));
-  $("#sideNewDocument").onclick=()=>create("document");
-  $("#sideNewSpreadsheet").onclick=()=>create("spreadsheet");
-  $("#sideNewFolder").onclick=()=>create("folder");
-  $("#uploadInput").onchange=e=>{if(e.target.files?.length)uploadFiles([...e.target.files]);};
-  document.querySelectorAll(".nav-link[data-view]").forEach(b=>b.onclick=()=>{
-    state.view=b.dataset.view;state.folder=null;$("#searchInput").value="";
-    document.querySelectorAll(".nav-link[data-view]").forEach(n=>n.classList.toggle("active",n===b));loadItems();
+  function activeWorksheet() {
+    if (!state.workbook || !state.activeSheet) return null;
+    return state.workbook.Sheets[state.activeSheet];
+  }
+
+  function cellAddress(row, col) {
+    return XLSX.utils.encode_cell({ r: row, c: col });
+  }
+
+  function columnLabel(index) {
+    let label = "";
+    let value = index + 1;
+    while (value > 0) {
+      const remainder = (value - 1) % 26;
+      label = String.fromCharCode(65 + remainder) + label;
+      value = Math.floor((value - 1) / 26);
+    }
+    return label;
+  }
+
+  function getCellDisplay(cell) {
+    if (!cell) return "";
+    if (cell.w !== undefined && cell.w !== null && cell.w !== "") return String(cell.w);
+    if (cell.f) return "=" + cell.f;
+    return cell.v === undefined || cell.v === null ? "" : String(cell.v);
+  }
+
+  function updateWorksheetCell(row, col, rawValue) {
+    const worksheet = activeWorksheet();
+    if (!worksheet) return;
+    const address = cellAddress(row, col);
+    const previous = worksheet[address] || {};
+    const cell = { ...previous };
+    delete cell.v;
+    delete cell.w;
+    delete cell.f;
+    delete cell.F;
+    delete cell.t;
+
+    const value = String(rawValue ?? "");
+    if (value === "") {
+      if (cell.s || cell.z) {
+        cell.t = "z";
+        worksheet[address] = cell;
+      } else {
+        delete worksheet[address];
+      }
+    } else if (value.startsWith("=") && value.length > 1) {
+      cell.f = value.slice(1);
+      cell.t = "n";
+      worksheet[address] = cell;
+    } else if (/^-?(?:\\d+\\.?\\d*|\\.\\d+)$/.test(value.trim())) {
+      cell.t = "n";
+      cell.v = Number(value);
+      worksheet[address] = cell;
+    } else if (value === "TRUE" || value === "FALSE") {
+      cell.t = "b";
+      cell.v = value === "TRUE";
+      worksheet[address] = cell;
+    } else {
+      cell.t = "s";
+      cell.v = value;
+      worksheet[address] = cell;
+    }
+
+    const oldRange = worksheet["!ref"]
+      ? XLSX.utils.decode_range(worksheet["!ref"])
+      : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
+    oldRange.s.r = Math.min(oldRange.s.r, row);
+    oldRange.s.c = Math.min(oldRange.s.c, col);
+    oldRange.e.r = Math.max(oldRange.e.r, row);
+    oldRange.e.c = Math.max(oldRange.e.c, col);
+    worksheet["!ref"] = XLSX.utils.encode_range(oldRange);
+  }
+
+  function showSelectedCell(row, col) {
+    state.selectedCell = { r: row, c: col };
+    $("#cellNameBox").value = columnLabel(col) + (row + 1);
+    const cell = activeWorksheet()?.[cellAddress(row, col)];
+    $("#formulaInput").value = cell?.f ? "=" + cell.f : cell?.v ?? "";
+    $("#sheetTable").querySelectorAll(".selected-cell").forEach((node) => node.classList.remove("selected-cell"));
+    const selected = $("#sheetTable").querySelector('[data-cell="' + row + "-" + col + '"]');
+    if (selected) selected.classList.add("selected-cell");
+  }
+
+  function renderWorkbookTabs() {
+    const tabs = $("#sheetTabs");
+    tabs.innerHTML = "";
+    state.workbook.SheetNames.forEach((name) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sheet-tab" + (name === state.activeSheet ? " active" : "");
+      button.textContent = name;
+      button.addEventListener("click", () => {
+        state.activeSheet = name;
+        state.selectedCell = { r: 0, c: 0 };
+        renderWorkbook();
+      });
+      tabs.append(button);
+    });
+  }
+
+  function renderWorkbook() {
+    const worksheet = activeWorksheet();
+    if (!worksheet) return;
+    const range = worksheet["!ref"]
+      ? XLSX.utils.decode_range(worksheet["!ref"])
+      : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
+    const rowCount = Math.max(40, Math.min(500, range.e.r + 1));
+    const colCount = Math.max(20, Math.min(60, range.e.c + 1));
+    const table = $("#sheetTable");
+
+    let html = '<thead><tr><th class="corner-cell"></th>';
+    for (let col = 0; col < colCount; col++) {
+      html += '<th class="column-heading" data-heading-col="' + col + '">' + columnLabel(col) + '</th>';
+    }
+    html += '</tr></thead><tbody>';
+    for (let row = 0; row < rowCount; row++) {
+      html += '<tr><th class="row-heading">' + (row + 1) + '</th>';
+      for (let col = 0; col < colCount; col++) {
+        const cell = worksheet[cellAddress(row, col)];
+        const display = getCellDisplay(cell);
+        html += '<td class="excel-cell" contenteditable="true" spellcheck="false" data-row="' + row +
+          '" data-col="' + col + '" data-cell="' + row + '-' + col + '">' + esc(display) + '</td>';
+      }
+      html += '</tr>';
+    }
+    html += '</tbody>';
+    table.innerHTML = html;
+
+    table.querySelectorAll(".excel-cell").forEach((cellElement) => {
+      const row = Number(cellElement.dataset.row);
+      const col = Number(cellElement.dataset.col);
+      cellElement.addEventListener("focus", () => showSelectedCell(row, col));
+      cellElement.addEventListener("click", () => showSelectedCell(row, col));
+      cellElement.addEventListener("input", () => {
+        updateWorksheetCell(row, col, cellElement.textContent || "");
+        showSelectedCell(row, col);
+        markDirty(true);
+      });
+      cellElement.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          const next = Math.min(row + 1, 499);
+          focusCell(next, col);
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          focusCell(row, Math.min(col + 1, 59));
+        }
+      });
+    });
+
+    renderWorkbookTabs();
+    showSelectedCell(state.selectedCell.r, state.selectedCell.c);
+    $("#sheetStatus").textContent = state.importedFile
+      ? "Imported " + state.importedFile.extension.toUpperCase() + " workbook"
+      : "Ready";
+  }
+
+  function focusCell(row, col) {
+    showSelectedCell(row, col);
+    const cell = $("#sheetTable").querySelector('[data-cell="' + row + "-" + col + '"]');
+    if (cell) cell.focus();
+  }
+
+  function applyFormulaBar() {
+    const { r, c } = state.selectedCell;
+    const raw = $("#formulaInput").value;
+    updateWorksheetCell(r, c, raw);
+    renderWorkbook();
+    markDirty(true);
+    focusCell(r, c);
+  }
+
+  function exportCsv() {
+    const worksheet = activeWorksheet();
+    if (!worksheet) return;
+    const csv = XLSX.utils.sheet_to_csv(worksheet);
+    const blob = new Blob(["\\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = ($("#editorName").value.replace(/\\.[^.]+$/, "") || "spreadsheet") + ".csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportXlsx() {
+    if (!state.workbook) return;
+    try {
+      const bytes = XLSX.write(state.workbook, { bookType: "xlsx", type: "array", compression: true });
+      const blob = new Blob([bytes], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      let name = $("#editorName").value.trim() || "Workbook";
+      name = name.replace(/\\.(xls|xlsx|csv)$/i, "") + ".xlsx";
+      link.href = url;
+      link.download = name;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      notify("Could not export workbook: " + error.message, true);
+    }
+  }
+
+  async function saveItem() {
+    if (!state.item) return;
+    const enteredName = $("#editorName").value.trim();
+    if (!enteredName) return notify("Enter a name first.", true);
+    $("#saveButton").disabled = true;
+
+    try {
+      if (state.editorKind === "document") {
+        let content = $("#documentEditor").innerHTML;
+        if (window.DOMPurify) content = DOMPurify.sanitize(content, { USE_PROFILES: { html: true } });
+        const { error } = await db.from("workvault_items")
+          .update({ name: enteredName, content })
+          .eq("id", state.item.id)
+          .eq("user_id", state.user.id);
+        if (error) throw error;
+        state.item.name = enteredName;
+        state.item.content = content;
+      } else if (state.importedFile) {
+        await saveImportedSpreadsheet(enteredName);
+      } else {
+        const content = JSON.stringify(worksheetToSavedData(state.workbook));
+        const { error } = await db.from("workvault_items")
+          .update({ name: enteredName, content })
+          .eq("id", state.item.id)
+          .eq("user_id", state.user.id);
+        if (error) throw error;
+        state.item.name = enteredName;
+        state.item.content = content;
+      }
+      markDirty(false);
+      notify("Saved successfully.");
+    } catch (error) {
+      notify(error.message || "Could not save changes.", true);
+    } finally {
+      $("#saveButton").disabled = false;
+    }
+  }
+
+  async function saveImportedSpreadsheet(enteredName) {
+    const originalExtension = state.importedFile.extension;
+    let outputBlob;
+    let outputName = enteredName;
+    let outputMime;
+    if (originalExtension === "csv") {
+      const worksheet = activeWorksheet();
+      const csv = XLSX.utils.sheet_to_csv(worksheet);
+      outputBlob = new Blob(["\\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+      outputName = enteredName.replace(/\\.(xls|xlsx|csv)$/i, "") + ".csv";
+      outputMime = "text/csv";
+    } else {
+      const bytes = XLSX.write(state.workbook, { bookType: "xlsx", type: "array", compression: true });
+      outputBlob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      outputName = enteredName.replace(/\\.(xls|xlsx|csv)$/i, "") + ".xlsx";
+      outputMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    }
+
+    const oldPath = state.importedFile.storagePath;
+    const newPath = state.user.id + "/" + crypto.randomUUID() + "/" + safeFileName(outputName);
+    const { error: uploadError } = await db.storage.from(bucket).upload(newPath, outputBlob, {
+      upsert: false,
+      contentType: outputMime,
+      cacheControl: "3600"
+    });
+    if (uploadError) throw uploadError;
+
+    const { error: rowError } = await db.from("workvault_items").update({
+      name: outputName,
+      storage_path: newPath,
+      mime_type: outputMime,
+      size_bytes: outputBlob.size
+    }).eq("id", state.item.id).eq("user_id", state.user.id);
+
+    if (rowError) {
+      await db.storage.from(bucket).remove([newPath]);
+      throw rowError;
+    }
+
+    const { error: removeError } = await db.storage.from(bucket).remove([oldPath]);
+    if (removeError) notify("Saved the new workbook, but the old storage copy could not be removed: " + removeError.message, true);
+    state.importedFile.storagePath = newPath;
+    state.importedFile.extension = originalExtension === "csv" ? "csv" : "xlsx";
+    state.item.storage_path = newPath;
+    state.item.name = outputName;
+    state.item.size_bytes = outputBlob.size;
+    state.item.mime_type = outputMime;
+    $("#editorName").value = outputName;
+  }
+
+  async function closeEditor() {
+    if (state.dirty) {
+      const shouldSave = window.confirm("You have unsaved changes. Save before leaving?");
+      if (shouldSave) {
+        await saveItem();
+        if (state.dirty) return;
+      } else if (!window.confirm("Discard your unsaved changes?")) {
+        return;
+      }
+    }
+    state.item = null;
+    state.editorKind = null;
+    state.workbook = null;
+    state.importedFile = null;
+    $("#editorView").classList.add("hidden");
+    $("#appView").classList.remove("hidden");
+    loadItems();
+  }
+
+  async function toggleFavorite(id) {
+    const { data: item, error: readError } = await db.from("workvault_items")
+      .select("favorite").eq("id", id).eq("user_id", state.user.id).single();
+    if (readError) return notify(readError.message, true);
+    const { error } = await db.from("workvault_items")
+      .update({ favorite: !item.favorite }).eq("id", id).eq("user_id", state.user.id);
+    if (error) notify(error.message, true);
+    else loadItems();
+  }
+
+  async function renameItem(id) {
+    const { data: item, error: readError } = await db.from("workvault_items")
+      .select("name").eq("id", id).eq("user_id", state.user.id).single();
+    if (readError) return notify(readError.message, true);
+    const name = window.prompt("New name:", item.name);
+    if (!name || !name.trim()) return;
+    const { error } = await db.from("workvault_items")
+      .update({ name: name.trim() }).eq("id", id).eq("user_id", state.user.id);
+    if (error) notify(error.message, true);
+    else loadItems();
+  }
+
+  async function deleteItem(id) {
+    const { data: item, error: readError } = await db.from("workvault_items")
+      .select("*").eq("id", id).eq("user_id", state.user.id).single();
+    if (readError) return notify(readError.message, true);
+
+    if (item.kind === "folder") {
+      const { count, error } = await db.from("workvault_items")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", state.user.id).eq("parent_id", id);
+      if (error) return notify(error.message, true);
+      if (count > 0) return notify("This folder is not empty. Delete its contents first.", true);
+    }
+    if (!window.confirm('Delete "' + item.name + '"? This cannot be undone.')) return;
+    if (item.kind === "file" && item.storage_path) {
+      const { error } = await db.storage.from(bucket).remove([item.storage_path]);
+      if (error) return notify(error.message, true);
+    }
+    const { error } = await db.from("workvault_items").delete()
+      .eq("id", id).eq("user_id", state.user.id);
+    if (error) notify(error.message, true);
+    else { notify("Item deleted"); loadItems(); }
+  }
+
+  function safeFileName(name) {
+    return name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^\\.+/, "").slice(-150) || "upload";
+  }
+
+  async function uploadFiles(files) {
+    for (const file of files) {
+      const extension = (file.name.split(".").pop() || "").toLowerCase();
+      if (!allowed.has(extension)) {
+        notify("Unsupported file type: " + file.name, true);
+        continue;
+      }
+      if (file.size > 100 * 1024 * 1024) {
+        notify(file.name + " exceeds the 100 MB per-file limit.", true);
+        continue;
+      }
+      const path = state.user.id + "/" + crypto.randomUUID() + "/" + safeFileName(file.name);
+      const { error: uploadError } = await db.storage.from(bucket).upload(path, file, {
+        upsert: false,
+        contentType: file.type || "application/octet-stream",
+        cacheControl: "3600"
+      });
+      if (uploadError) {
+        notify("Upload failed: " + uploadError.message, true);
+        continue;
+      }
+      const { error: rowError } = await db.from("workvault_items").insert({
+        user_id: state.user.id,
+        parent_id: state.folder,
+        name: file.name,
+        kind: "file",
+        storage_path: path,
+        mime_type: file.type || "application/octet-stream",
+        size_bytes: file.size
+      });
+      if (rowError) {
+        await db.storage.from(bucket).remove([path]);
+        notify("Could not save file record: " + rowError.message, true);
+      } else {
+        notify("Uploaded " + file.name);
+      }
+    }
+    $("#uploadInput").value = "";
+    await loadItems();
+  }
+
+  function closePreview() {
+    $("#previewDialog").classList.add("hidden");
+    $("#pdfPreview").removeAttribute("src");
+    if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+    state.blobUrl = null;
+    state.blob = null;
+  }
+
+  async function closeFilePreview() {
+    closePreview();
+  }
+
+  async function clipboardCopy(cut) {
+    const { r, c } = state.selectedCell;
+    const cell = activeWorksheet()?.[cellAddress(r, c)];
+    const text = cell?.f ? "=" + cell.f : cell?.v ?? "";
+    try {
+      await navigator.clipboard.writeText(String(text));
+      state.clipboard = String(text);
+      if (cut) {
+        updateWorksheetCell(r, c, "");
+        renderWorkbook();
+        focusCell(r, c);
+        markDirty(true);
+      }
+      notify(cut ? "Cell cut" : "Cell copied");
+    } catch (_) {
+      notify("Clipboard permission is not available in this browser.", true);
+    }
+  }
+
+  async function clipboardPaste() {
+    try {
+      const text = await navigator.clipboard.readText();
+      const rows = text.replace(/\\r/g, "").replace(/\\n$/, "").split("\\n").map((line) => line.split("\\t"));
+      const start = state.selectedCell;
+      rows.forEach((row, r) => row.forEach((value, c) => updateWorksheetCell(start.r + r, start.c + c, value)));
+      renderWorkbook();
+      focusCell(start.r, start.c);
+      markDirty(true);
+      notify("Pasted into the sheet");
+    } catch (_) {
+      if (!state.clipboard) return notify("Clipboard permission is not available.", true);
+      updateWorksheetCell(state.selectedCell.r, state.selectedCell.c, state.clipboard);
+      renderWorkbook();
+      focusCell(state.selectedCell.r, state.selectedCell.c);
+      markDirty(true);
+    }
+  }
+
+  function addSheet() {
+    let index = state.workbook.SheetNames.length + 1;
+    let name = "Sheet" + index;
+    while (state.workbook.SheetNames.includes(name)) name = "Sheet" + (++index);
+    const worksheet = XLSX.utils.aoa_to_sheet([[""]]);
+    XLSX.utils.book_append_sheet(state.workbook, worksheet, name);
+    state.activeSheet = name;
+    state.selectedCell = { r: 0, c: 0 };
+    renderWorkbook();
+    markDirty(true);
+  }
+
+  function addRowsOrColumns(addRows) {
+    const worksheet = activeWorksheet();
+    if (!worksheet) return;
+    const range = worksheet["!ref"]
+      ? XLSX.utils.decode_range(worksheet["!ref"])
+      : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
+    if (addRows) range.e.r += 1;
+    else range.e.c += 1;
+    worksheet["!ref"] = XLSX.utils.encode_range(range);
+    renderWorkbook();
+    markDirty(true);
+  }
+
+  function focusCell(row, col) {
+    const r = Math.max(0, Math.min(499, row));
+    const c = Math.max(0, Math.min(59, col));
+    showSelectedCell(r, c);
+    const element = $("#sheetTable").querySelector('[data-cell="' + r + "-" + c + '"]');
+    if (element) element.focus();
+  }
+
+  function closeCreateDialog() {
+    $("#createDialog").classList.add("hidden");
+  }
+
+  $("#newButton").addEventListener("click", openCreate);
+  $("#closeCreate").addEventListener("click", closeCreateDialog);
+  $("#createDialog").addEventListener("click", (event) => {
+    if (event.target === $("#createDialog")) closeCreateDialog();
   });
-  let searchTimer;$("#searchInput").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(loadItems,250);};
-  $("#saveButton").onclick=saveItem;$("#backButton").onclick=closeEditor;
-  $("#editorName").oninput=()=>markDirty(true);$("#documentEditor").oninput=()=>markDirty(true);
-  $("#documentToolbar").onclick=e=>{
-    const b=e.target.closest("button[data-command]");if(!b)return;
-    document.execCommand(b.dataset.command,false,b.dataset.value||null);$("#documentEditor").focus();markDirty(true);
-  };
-  $("#addRow").onclick=()=>{state.sheet.push(Array(state.sheet[0]?.length||6).fill(""));renderSheet();markDirty(true);};
-  $("#addColumn").onclick=()=>{state.sheet.forEach(r=>r.push(""));renderSheet();markDirty(true);};
-  $("#exportCsv").onclick=()=>{
-    const csv=state.sheet.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
-    const url=URL.createObjectURL(new Blob(["\\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
-    const a=document.createElement("a");a.href=url;a.download=(state.item?.name||"spreadsheet").replace(/\.[^.]+$/,"")+".csv";a.click();URL.revokeObjectURL(url);
-  };
-  $("#closePreview").onclick=closePreview;$("#previewDialog").onclick=e=>{if(e.target===$("#previewDialog"))closePreview();};
-  $("#downloadPreview").onclick=()=>{if(!state.blobUrl)return;const a=document.createElement("a");a.href=state.blobUrl;a.download=$("#previewName").textContent;a.click();};
-  window.addEventListener("beforeunload",e=>{if(state.dirty){e.preventDefault();e.returnValue="";}});
+  document.querySelectorAll("[data-create]").forEach((button) => {
+    button.addEventListener("click", () => createItem(button.dataset.create));
+  });
+  $("#sideNewDocument").addEventListener("click", () => createItem("document"));
+  $("#sideNewSpreadsheet").addEventListener("click", () => createItem("spreadsheet"));
+  $("#sideNewFolder").addEventListener("click", () => createItem("folder"));
+  $("#uploadInput").addEventListener("change", (event) => {
+    if (event.target.files?.length) uploadFiles(Array.from(event.target.files));
+  });
+  document.querySelectorAll(".nav-link[data-view]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.view = button.dataset.view;
+      state.folder = null;
+      $("#searchInput").value = "";
+      document.querySelectorAll(".nav-link[data-view]").forEach((nav) => nav.classList.toggle("active", nav === button));
+      loadItems();
+    });
+  });
 
-  db.auth.onAuthStateChange((_event,session)=>{if(session?.user)showApp(session.user);else showAuth();});
-  db.auth.getSession().then(({data,error})=>{if(error)showAuth(error.message);else if(data.session?.user)showApp(data.session.user);else showAuth();});
+  let searchTimer;
+  $("#searchInput").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadItems, 220);
+  });
+
+  $("#saveButton").addEventListener("click", saveItem);
+  $("#backButton").addEventListener("click", closeEditor);
+  $("#editorName").addEventListener("input", () => markDirty(true));
+  $("#documentEditor").addEventListener("input", () => markDirty(true));
+  $("#documentToolbar").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-command]");
+    if (!button) return;
+    document.execCommand(button.dataset.command, false, button.dataset.value || null);
+    $("#documentEditor").focus();
+    markDirty(true);
+  });
+
+  $("#formulaInput").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const { r, c } = state.selectedCell;
+      updateWorksheetCell(r, c, $("#formulaInput").value);
+      renderWorkbook();
+      focusCell(r, c);
+      markDirty(true);
+    }
+  });
+
+  $("#cellNameBox").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    try {
+      const target = XLSX.utils.decode_cell($("#cellNameBox").value.trim().toUpperCase());
+      focusCell(target.r, target.c);
+    } catch (_) {
+      notify("Enter a valid cell reference, such as B12.", true);
+    }
+  });
+
+  $("#addRow").addEventListener("click", () => addRowsOrColumns(true));
+  $("#addColumn").addEventListener("click", () => addRowsOrColumns(false));
+  $("#addSheet").addEventListener("click", addSheet);
+  $("#exportCsv").addEventListener("click", exportCsv);
+  $("#downloadXlsx").addEventListener("click", exportXlsx);
+  $("#cutCell").addEventListener("click", () => clipboardCopy(true));
+  $("#copyCell").addEventListener("click", () => clipboardCopy(false));
+  $("#pasteCell").addEventListener("click", clipboardPaste);
+
+  $("#boldCell").addEventListener("click", () => notify("Cell formatting is not included in this basic editor yet. Use Excel to apply advanced formatting.", true));
+  $("#italicCell").addEventListener("click", () => notify("Cell formatting is not included in this basic editor yet. Use Excel to apply advanced formatting.", true));
+  $("#underlineCell").addEventListener("click", () => notify("Cell formatting is not included in this basic editor yet. Use Excel to apply advanced formatting.", true));
+  $("#fontSizeSelect").addEventListener("change", () => notify("Font-size editing is not included in this basic editor yet.", true));
+
+  $("#backButton").addEventListener("click", closeEditor);
+  $("#closePreview").addEventListener("click", closeFilePreview);
+  $("#previewDialog").addEventListener("click", (event) => {
+    if (event.target === $("#previewDialog")) closeFilePreview();
+  });
+  $("#downloadPreview").addEventListener("click", () => {
+    if (!state.blobUrl) return;
+    const link = document.createElement("a");
+    link.href = state.blobUrl;
+    link.download = $("#previewName").textContent || "document.pdf";
+    link.click();
+  });
+
+  window.addEventListener("beforeunload", (event) => {
+    if (state.dirty) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
+
+  db.auth.onAuthStateChange((_event, session) => {
+    if (session?.user) showApp(session.user);
+    else showAuth();
+  });
+  db.auth.getSession().then(({ data, error }) => {
+    if (error) showAuth(error.message);
+    else if (data.session?.user) showApp(data.session.user);
+    else showAuth();
+  });
 })();
