@@ -9,34 +9,43 @@ A private, single-user work dashboard built with Flask, SQLite, and vanilla Java
 
 ## Run locally (Windows PowerShell)
 
-```powershell
+~~~powershell
 py -3 -m venv .venv
-.\\.venv\\Scripts\\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 $env:WORKVAULT_PASSWORD = "choose-a-long-password"
 $env:WORKVAULT_SECRET = "replace-with-a-long-random-secret"
 python app.py
-```
+~~~
 
 Open http://127.0.0.1:5000.
 
-On macOS/Linux, activate with `source .venv/bin/activate`; set the environment variables with `export NAME=value`.
+On macOS/Linux:
+
+~~~bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+export WORKVAULT_PASSWORD="choose-a-long-password"
+export WORKVAULT_SECRET="replace-with-a-long-random-secret"
+python app.py
+~~~
 
 ## Run with Docker
 
-```bash
+~~~bash
 docker build -t workvault .
-docker run -d --name workvault -p 5000:5000 \\
-  -e WORKVAULT_PASSWORD='choose-a-long-password' \\
-  -e WORKVAULT_SECRET='replace-with-a-long-random-secret' \\
+docker run -d --name workvault -p 5000:5000 \
+  -e WORKVAULT_PASSWORD='choose-a-long-password' \
+  -e WORKVAULT_SECRET='replace-with-a-long-random-secret' \
   -v workvault-data:/app/data workvault
-```
+~~~
 
 Open http://localhost:5000.
 
 ## Deploy online
 
-Use a Python-capable host (Render, Railway, or a VPS) with start command `gunicorn app:app`. Configure `WORKVAULT_PASSWORD`, `WORKVAULT_SECRET`, and `WORKVAULT_DATA` to a persistent mounted disk path such as `/var/data`. Enable HTTPS. Back up the complete data directory. Do not commit `.env` or `data/`.
+Use a Python-capable host (Render, Railway, or a VPS) with start command gunicorn app:app. Configure WORKVAULT_PASSWORD, WORKVAULT_SECRET, and WORKVAULT_DATA to a persistent mounted disk path such as /var/data. Set WORKVAULT_HTTPS=true when the public endpoint uses HTTPS. Enable HTTPS and back up the complete data directory. Do not commit .env or data/.
 
 ## Current scope and limitations
 
@@ -46,10 +55,11 @@ Use a Python-capable host (Render, Railway, or a VPS) with start command `gunico
 - This is a single-user starter, not a multi-user team drive.
 - Non-empty folder deletion is blocked.
 - Uploads are limited to 100 MB.
+- The app refuses to start unless a password (or password hash) and a separate secret key are configured.
 
 ## Project structure
 
-```text
+~~~text
 app.py
 requirements.txt
 Dockerfile
@@ -57,4 +67,4 @@ Dockerfile
 templates/  # HTML pages
 static/     # CSS and JavaScript
 data/       # created at runtime; never commit
-```
+~~~
