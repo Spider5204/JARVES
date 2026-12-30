@@ -7,7 +7,8 @@ A browser-based personal workspace powered by **Supabase**. The site is static H
 - Email/password sign-up, sign-in, sign-out and password-reset email.
 - Private folders, documents and spreadsheet records.
 - Rich-text document editing (basic browser editor).
-- Spreadsheet grid editing and CSV export.
+- Excel-style spreadsheet editor with worksheet tabs, formula bar, cell selection, row/column insertion, clipboard actions, number formats and CSV/XLSX export.
+- Import `.xlsx`, `.xls` and `.csv` files into the in-browser spreadsheet editor; edits save back to private Supabase Storage (legacy `.xls` saves as `.xlsx`).
 - File upload, download and in-browser PDF preview.
 - Search, favourites, rename and delete.
 - Row Level Security: each signed-in account can access only its own records and Storage objects.
