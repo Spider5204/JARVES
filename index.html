@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101a2e">
+  <meta name="description" content="WorkVault — your private workspace for documents, spreadsheets and files.">
+  <title>WorkVault — Your workspace</title>
+  <link rel="stylesheet" href="./static/style.css">
+</head>
+<body>
+  <div id="authView" class="auth-shell">
+    <div class="auth-card">
+      <div class="brand-lockup"><span class="brand-mark">W</span><span>WorkVault</span></div>
+      <p class="eyebrow">YOUR PRIVATE WORKSPACE</p>
+      <h1 id="authTitle">Welcome back</h1>
+      <p class="muted" id="authDescription">Sign in to access your documents and files.</p>
+      <form id="authForm">
+        <label for="authEmail">Email address</label>
+        <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
+        <label for="authPassword">Password</label>
+        <input id="authPassword" type="password" autocomplete="current-password" minlength="8" placeholder="At least 8 characters" required>
+        <button class="button primary full" id="authSubmit" type="submit">Sign in</button>
+      </form>
+      <div class="auth-actions">
+        <button class="text-button" id="toggleAuth" type="button">Create an account</button>
+        <button class="text-button" id="forgotPassword" type="button">Forgot password?</button>
+      </div>
+      <p id="authMessage" class="message" role="status" aria-live="polite"></p>
+      <p class="fine-print">Accounts are managed securely by Supabase Auth. Your files are private to your account.</p>
+    </div>
+  </div>
+
+  <div id="appView" class="app-shell hidden">
+    <aside class="sidebar">
+      <a class="brand-lockup" href="./" aria-label="WorkVault home">
+        <span class="brand-mark">W</span><span>WorkVault</span>
+      </a>
+      <div class="side-section-label">WORKSPACE</div>
+      <button class="nav-link active" data-view="files"><span>▦</span> All files</button>
+      <button class="nav-link" data-view="favorites"><span>☆</span> Favourites</button>
+      <div class="side-divider"></div>
+      <div class="side-section-label">CREATE NEW</div>
+      <button class="nav-link" id="sideNewDocument"><span class="nav-icon doc">▤</span> Document</button>
+      <button class="nav-link" id="sideNewSpreadsheet"><span class="nav-icon sheet">▦</span> Spreadsheet</button>
+      <button class="nav-link" id="sideNewFolder"><span class="nav-icon folder">▰</span> Folder</button>
+      <div class="sidebar-bottom">
+        <div class="account-chip">
+          <div class="avatar" id="userAvatar">U</div>
+          <div class="account-meta"><strong id="userEmail">Signed in</strong><small>Personal workspace</small></div>
+        </div>
+        <button class="nav-link signout" id="signOut"><span>↪</span> Sign out</button>
+      </div>
+    </aside>
+
+    <main class="main-panel">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">YOUR DIGITAL WORKSPACE</p>
+          <h1 id="pageTitle">All files</h1>
+        </div>
+        <div class="topbar-actions">
+          <label class="search-box"><span>⌕</span><input id="searchInput" type="search" placeholder="Search files and folders..." autocomplete="off"></label>
+          <button class="button primary" id="newButton" type="button">＋ New</button>
+          <label class="button secondary upload-button" for="uploadInput">↑ Upload</label>
+          <input id="uploadInput" type="file" multiple hidden>
+        </div>
+      </header>
+
+      <nav id="breadcrumbs" class="breadcrumbs" aria-label="Folder path"></nav>
+      <section class="storage-banner">
+        <div class="storage-icon">☁</div>
+        <div><strong>Your workspace, everywhere</strong><p>Your files are stored privately in your Supabase project.</p></div>
+        <span class="secure-label">● Private storage</span>
+      </section>
+      <section id="fileArea" class="file-area">
+        <div class="loading-state">Loading your workspace…</div>
+      </section>
+    </main>
+  </div>
+
+  <div id="editorView" class="editor-shell hidden">
+    <header class="editor-header">
+      <button class="button secondary" id="backButton" type="button">← Files</button>
+      <input id="editorName" class="editor-name" aria-label="Item name" value="Untitled">
+      <span id="saveState" class="save-state">Saved</span>
+      <button class="button primary" id="saveButton" type="button">Save changes</button>
+    </header>
+    <div id="documentToolbar" class="document-toolbar hidden">
+      <button type="button" data-command="bold"><b>B</b></button>
+      <button type="button" data-command="italic"><i>I</i></button>
+      <button type="button" data-command="underline"><u>U</u></button>
+      <button type="button" data-command="insertUnorderedList">• List</button>
+      <button type="button" data-command="formatBlock" data-value="h2">Heading</button>
+      <button type="button" data-command="formatBlock" data-value="p">Paragraph</button>
+    </div>
+    <article id="documentEditor" class="document-editor hidden" contenteditable="true" spellcheck="true"></article>
+    <section id="spreadsheetEditor" class="spreadsheet-editor hidden">
+      <div class="sheet-toolbar">
+        <span>Edit any cell. Export your sheet as CSV.</span>
+        <button class="button secondary small" id="addRow" type="button">＋ Row</button>
+        <button class="button secondary small" id="addColumn" type="button">＋ Column</button>
+        <button class="button secondary small" id="exportCsv" type="button">↓ Export CSV</button>
+      </div>
+      <div class="table-scroll"><table id="sheetTable"></table></div>
+    </section>
+  </div>
+
+  <div id="createDialog" class="dialog-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="createTitle">
+    <div class="dialog-card">
+      <button class="dialog-close" id="closeCreate" aria-label="Close" type="button">×</button>
+      <p class="eyebrow">ADD TO WORKSPACE</p>
+      <h2 id="createTitle">What would you like to create?</h2>
+      <div class="create-grid">
+        <button type="button" data-create="document"><span class="kind-icon doc">▤</span><strong>Document</strong><small>Write and format notes</small></button>
+        <button type="button" data-create="spreadsheet"><span class="kind-icon sheet">▦</span><strong>Spreadsheet</strong><small>Organise data in a grid</small></button>
+        <button type="button" data-create="folder"><span class="kind-icon folder">▰</span><strong>Folder</strong><small>Keep related files together</small></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="previewDialog" class="dialog-backdrop hidden" role="dialog" aria-modal="true" aria-label="File preview">
+    <div class="preview-card">
+      <div class="preview-header"><strong id="previewName">Preview</strong><button class="button secondary small" id="downloadPreview" type="button">↓ Download</button><button class="dialog-close" id="closePreview" aria-label="Close" type="button">×</button></div>
+      <iframe id="pdfPreview" title="PDF preview"></iframe>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+  <script src="./static/config.js"></script>
+  <script src="./static/app.js"></script>
+</body>
+</html>
