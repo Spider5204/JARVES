@@ -4,10 +4,12 @@ import json
 import os
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
 
+import bleach
 from flask import (
     Flask, abort, jsonify, redirect, render_template, request,
     send_file, session, url_for
@@ -44,12 +46,24 @@ ALLOWED_EXTENSIONS = {
     ".xls", ".xlsx", ".ppt", ".pptx", ".png", ".jpg", ".jpeg",
     ".gif", ".webp", ".zip"
 }
+SAFE_DOCUMENT_TAGS = {
+    "p", "br", "strong", "b", "em", "i", "u", "h1", "h2", "h3",
+    "ul", "ol", "li", "blockquote", "a"
+}
 
 
+@contextmanager
 def get_db():
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
-    return connection
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def init_db():
@@ -137,6 +151,14 @@ def create_item(name, kind, parent_id=None, content=None, stored_name=None):
             "SELECT * FROM items WHERE id=?", (item_id,)
         ).fetchone()
     return jsonify(serialize_item(row)), 201
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    return response
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -243,8 +265,7 @@ def upload():
         return jsonify(error="This file type is not allowed."), 400
 
     stored_name = f"{uuid.uuid4().hex}{extension}"
-    destination = UPLOAD_DIR / stored_name
-    uploaded.save(destination)
+    uploaded.save(UPLOAD_DIR / stored_name)
     return create_item(original_name, "file", parent_id, stored_name=stored_name)
 
 
@@ -275,7 +296,15 @@ def update_item(item_id):
             abort(404)
         name = (data.get("name", row["name"]) or row["name"]).strip()
         content = data.get("content", row["content"])
-        if row["kind"] in ("folder", "file"):
+        if row["kind"] == "document" and isinstance(content, str):
+            content = bleach.clean(
+                content,
+                tags=SAFE_DOCUMENT_TAGS,
+                attributes={"a": ["href", "title"]},
+                protocols={"http", "https", "mailto"},
+                strip=True,
+            )
+        elif row["kind"] != "spreadsheet":
             content = row["content"]
         connection.execute(
             "UPDATE items SET name=?, content=?, updated_at=? WHERE id=?",
