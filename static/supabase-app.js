@@ -470,7 +470,7 @@
       cell.f = value.slice(1);
       cell.t = "n";
       worksheet[address] = cell;
-    } else if (/^-?(?:\\d+\\.?\\d*|\\.\\d+)$/.test(value.trim())) {
+    } else if (/^-?(?:\d+\\.?\d*|\\.\d+)$/.test(value.trim())) {
       cell.t = "n";
       cell.v = Number(value);
       worksheet[address] = cell;
@@ -597,7 +597,7 @@
     const worksheet = activeWorksheet();
     if (!worksheet) return;
     const csv = XLSX.utils.sheet_to_csv(worksheet);
-    const blob = new Blob(["\\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -672,7 +672,7 @@
     if (originalExtension === "csv") {
       const worksheet = activeWorksheet();
       const csv = XLSX.utils.sheet_to_csv(worksheet);
-      outputBlob = new Blob(["\\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+      outputBlob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
       outputName = enteredName.replace(/\\.(xls|xlsx|csv)$/i, "") + ".csv";
       outputMime = "text/csv";
     } else {
@@ -857,7 +857,7 @@
   async function clipboardPaste() {
     try {
       const text = await navigator.clipboard.readText();
-      const rows = text.replace(/\\r/g, "").replace(/\\n$/, "").split("\\n").map((line) => line.split("\\t"));
+      const rows = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((line) => line.split("\t"));
       const start = state.selectedCell;
       rows.forEach((row, r) => row.forEach((value, c) => updateWorksheetCell(start.r + r, start.c + c, value)));
       renderWorkbook();
