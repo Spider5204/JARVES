@@ -1,70 +1,78 @@
-# JARVES — WorkVault
+# JARVES / WorkVault
 
-A private, single-user work dashboard built with Flask, SQLite, and vanilla JavaScript. It supports folders, uploads, PDF preview, document editing, spreadsheet editing, search, favourites, downloads, and CSV export.
+A browser-based personal workspace powered by **Supabase**. The site is static HTML/CSS/JavaScript and can be hosted on GitHub Pages; Supabase provides authentication, PostgreSQL and private file storage.
 
-## Requirements
+## Features in this starter
 
-- Python 3.10+
-- A modern browser
+- Email/password sign-up, sign-in, sign-out and password-reset email.
+- Private folders, documents and spreadsheet records.
+- Rich-text document editing (basic browser editor).
+- Spreadsheet grid editing and CSV export.
+- File upload, download and in-browser PDF preview.
+- Search, favourites, rename and delete.
+- Row Level Security: each signed-in account can access only its own records and Storage objects.
 
-## Run locally (Windows PowerShell)
+## 1. Configure the Supabase project
 
-~~~powershell
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-$env:WORKVAULT_PASSWORD = "choose-a-long-password"
-$env:WORKVAULT_SECRET = "replace-with-a-long-random-secret"
-python app.py
-~~~
+This repository is preconfigured with the project URL and its **publishable** key in `static/config.js`. Publishable keys are intended for browser use. Never add a Supabase secret/service-role key to this repository.
 
-Open http://127.0.0.1:5000.
+1. Open the [Supabase Dashboard](https://supabase.com/dashboard) and select project `wndgjqiforcokfgmprzs`.
+2. Open **SQL Editor → New query**.
+3. Open `supabase/schema.sql` in this repository, copy the entire SQL script, paste it into the editor, and click **Run**. This creates `public.workvault_items`, enables RLS, creates the private `workvault-files` Storage bucket, and adds owner-only policies.
+4. In **Authentication → URL Configuration**, set the **Site URL** to the deployed website URL:
+   `https://spider5204.github.io/JARVES/`
+5. Add that same URL to **Redirect URLs**. If you deploy to a different domain or use a local development URL, add that exact URL too.
+6. In **Authentication → Providers → Email**, decide whether email confirmation should be required. With confirmation enabled, new users must click the email verification link before signing in.
 
-On macOS/Linux:
+The SQL script is safe to re-run for the objects it manages (it replaces its named policies and trigger). Keep the bucket private.
 
-~~~bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-export WORKVAULT_PASSWORD="choose-a-long-password"
-export WORKVAULT_SECRET="replace-with-a-long-random-secret"
-python app.py
-~~~
+## 2. Deploy the website with GitHub Pages
 
-## Run with Docker
+A workflow is included at `.github/workflows/deploy-pages.yml`.
 
-~~~bash
-docker build -t workvault .
-docker run -d --name workvault -p 5000:5000 \
-  -e WORKVAULT_PASSWORD='choose-a-long-password' \
-  -e WORKVAULT_SECRET='replace-with-a-long-random-secret' \
-  -v workvault-data:/app/data workvault
-~~~
+1. Open the repository **Settings → Pages**.
+2. Under **Build and deployment**, choose **GitHub Actions** as the source.
+3. Open **Actions** and ensure workflows are allowed for this repository.
+4. The `Deploy WorkVault to GitHub Pages` workflow runs on each push to `main`. You can also run it manually from the Actions tab.
+5. When the deployment finishes successfully, open:
+   `https://spider5204.github.io/JARVES/`
 
-Open http://localhost:5000.
+If GitHub Actions reports that Pages is not enabled, finish step 2 and re-run the deployment workflow.
 
-## Deploy online
+## 3. Run locally
 
-Use a Python-capable host (Render, Railway, or a VPS) with start command gunicorn app:app. Configure WORKVAULT_PASSWORD, WORKVAULT_SECRET, and WORKVAULT_DATA to a persistent mounted disk path such as /var/data. Set WORKVAULT_HTTPS=true when the public endpoint uses HTTPS. Enable HTTPS and back up the complete data directory. Do not commit .env or data/.
+You need Python only to serve the static files locally; Flask is not used.
 
-## Current scope and limitations
+From the repository root:
 
-- Rich-text documents are stored as HTML in SQLite; this is not a complete Microsoft Word/DOCX-compatible editor.
-- Spreadsheet editing uses a simple grid and exports CSV; XLSX import/export and formulas are not implemented.
-- PDFs can be previewed in the browser; other supported uploads can be downloaded.
-- This is a single-user starter, not a multi-user team drive.
-- Non-empty folder deletion is blocked.
-- Uploads are limited to 100 MB.
-- The app refuses to start unless a password (or password hash) and a separate secret key are configured.
+```bash
+python -m http.server 8000
+```
 
-## Project structure
+Open `http://localhost:8000`. Add this exact URL to Supabase **Authentication → URL Configuration → Redirect URLs** if you use email confirmation or password reset locally.
 
-~~~text
-app.py
-requirements.txt
-Dockerfile
-.env.example
-templates/  # HTML pages
-static/     # CSS and JavaScript
-data/       # created at runtime; never commit
-~~~
+## File and data model
+
+- `index.html` — website entry point.
+- `static/config.js` — Supabase URL, publishable key and bucket name.
+- `static/supabase-app.js` — authentication, database, editor and Storage client.
+- `static/supabase-style.css` — responsive interface.
+- `supabase/schema.sql` — database table, indexes, RLS and private Storage policies.
+- `.github/workflows/deploy-pages.yml` — GitHub Pages deployment.
+
+## Important limitations
+
+- The document editor is a basic rich-text editor. It does not provide full Microsoft Word/DOCX compatibility or DOCX import/export.
+- The spreadsheet editor is a simple editable grid with CSV export. Excel formulas and XLSX import/export are not implemented.
+- PDF files can be previewed. Other supported uploads are downloaded to the device.
+- This version is a personal workspace for separate authenticated accounts, not a shared team drive or collaborative editor.
+- Uploads are limited in the UI to 100 MB per file, but the Supabase project/plan may enforce a lower global upload limit.
+- The site requires an internet connection to load the Supabase JavaScript library and reach Supabase.
+- Take backups of important data. GitHub Pages hosts only the frontend; database rows and uploaded file objects live in Supabase.
+
+## Security notes
+
+- RLS is mandatory; do not disable it on `workvault_items` or `storage.objects`.
+- Keep `workvault-files` private.
+- Never commit a secret/service-role key or database password.
+- Set the correct Supabase Site URL and Redirect URLs before using account verification and password reset.
