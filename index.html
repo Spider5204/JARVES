@@ -106,11 +106,15 @@
             <span class="ribbon-caption">Clipboard</span>
           </div>
           <div class="ribbon-group">
-            <button class="ribbon-button format-button" id="boldCell" type="button" title="Toggle bold"><b>B</b></button>
-            <button class="ribbon-button format-button" id="italicCell" type="button" title="Toggle italic"><i>I</i></button>
-            <button class="ribbon-button format-button" id="underlineCell" type="button" title="Toggle underline"><u>U</u></button>
-            <select id="fontSizeSelect" class="ribbon-select" aria-label="Font size"><option>10</option><option selected>11</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option></select>
-            <span class="ribbon-caption">Font</span>
+            <select id="numberFormatSelect" class="ribbon-select" aria-label="Number format">
+              <option value="General">General</option>
+              <option value="Number">Number</option>
+              <option value="Currency">Currency</option>
+              <option value="Percentage">Percentage</option>
+              <option value="Date">Date</option>
+              <option value="Text">Text</option>
+            </select>
+            <span class="ribbon-caption">Number format</span>
           </div>
           <div class="ribbon-group">
             <button class="ribbon-button" id="addRow" type="button">＋ Row</button>
