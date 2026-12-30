@@ -280,14 +280,24 @@
     try { saved = JSON.parse(content || "[]"); } catch (_) { saved = []; }
     const workbook = XLSX.utils.book_new();
 
+    const makeSheet = (data) => {
+      const rows = Array.isArray(data) && data.length ? data : [[""]];
+      const worksheet = XLSX.utils.aoa_to_sheet(rows);
+      rows.forEach((row, r) => (row || []).forEach((value, col) => {
+        if (typeof value === "string" && value.startsWith("=") && value.length > 1) {
+          const address = XLSX.utils.encode_cell({ r, c: col });
+          worksheet[address] = { t: "n", f: value.slice(1) };
+        }
+      }));
+      return worksheet;
+    };
+
     if (Array.isArray(saved)) {
-      const sheet = XLSX.utils.aoa_to_sheet(saved.length ? saved : [[""]]);
+      const sheet = makeSheet(saved);
       XLSX.utils.book_append_sheet(workbook, sheet, "Sheet1");
     } else if (saved && Array.isArray(saved.sheets)) {
       saved.sheets.forEach((entry, index) => {
-        const sheet = XLSX.utils.aoa_to_sheet(
-          Array.isArray(entry.data) && entry.data.length ? entry.data : [[""]]
-        );
+        const sheet = makeSheet(entry.data);
         const baseName = String(entry.name || ("Sheet" + (index + 1))).slice(0, 31);
         let name = baseName || ("Sheet" + (index + 1));
         let suffix = 1;
@@ -441,8 +451,11 @@
 
   function getCellDisplay(cell) {
     if (!cell) return "";
+    if (cell.f && (cell.v === undefined || cell.v === null)) return "=" + cell.f;
+    if (cell.z && typeof cell.v === "number") {
+      try { return XLSX.SSF.format(cell.z, cell.v); } catch (_) {}
+    }
     if (cell.w !== undefined && cell.w !== null && cell.w !== "") return String(cell.w);
-    if (cell.f) return "=" + cell.f;
     return cell.v === undefined || cell.v === null ? "" : String(cell.v);
   }
 
@@ -499,6 +512,9 @@
     $("#cellNameBox").value = columnLabel(col) + (row + 1);
     const cell = activeWorksheet()?.[cellAddress(row, col)];
     $("#formulaInput").value = cell?.f ? "=" + cell.f : cell?.v ?? "";
+    const formats = { General: "", Number: "0.00", Currency: "$#,##0.00", Percentage: "0.00%", Date: "yyyy-mm-dd", Text: "@" };
+    const formatName = Object.keys(formats).find((name) => (formats[name] || "") === (cell?.z || ""));
+    if ($("#numberFormatSelect")) $("#numberFormatSelect").value = formatName || "General";
     $("#sheetTable").querySelectorAll(".selected-cell").forEach((node) => node.classList.remove("selected-cell"));
     const selected = $("#sheetTable").querySelector('[data-cell="' + row + "-" + col + '"]');
     if (selected) selected.classList.add("selected-cell");
@@ -983,10 +999,22 @@
   $("#copyCell").addEventListener("click", () => clipboardCopy(false));
   $("#pasteCell").addEventListener("click", clipboardPaste);
 
-  $("#boldCell").addEventListener("click", () => notify("Cell formatting is not included in this basic editor yet. Use Excel to apply advanced formatting.", true));
-  $("#italicCell").addEventListener("click", () => notify("Cell formatting is not included in this basic editor yet. Use Excel to apply advanced formatting.", true));
-  $("#underlineCell").addEventListener("click", () => notify("Cell formatting is not included in this basic editor yet. Use Excel to apply advanced formatting.", true));
-  $("#fontSizeSelect").addEventListener("change", () => notify("Font-size editing is not included in this basic editor yet.", true));
+  $("#numberFormatSelect").addEventListener("change", () => {
+    const worksheet = activeWorksheet();
+    if (!worksheet) return;
+    const { r, c } = state.selectedCell;
+    const address = cellAddress(r, c);
+    const cell = worksheet[address] || { t: "z" };
+    const formats = { General: null, Number: "0.00", Currency: "$#,##0.00", Percentage: "0.00%", Date: "yyyy-mm-dd", Text: "@" };
+    const format = formats[$("#numberFormatSelect").value];
+    if (format) cell.z = format;
+    else delete cell.z;
+    delete cell.w;
+    worksheet[address] = cell;
+    renderWorkbook();
+    focusCell(r, c);
+    markDirty(true);
+  });
 
   $("#backButton").addEventListener("click", closeEditor);
   $("#closePreview").addEventListener("click", closeFilePreview);
