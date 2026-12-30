@@ -145,3 +145,48 @@ button{cursor:pointer}
   .sheet-toolbar>span{width:100%}
   .auth-card{padding:27px 23px}
 }
+
+/* Excel-inspired workbook surface */
+.spreadsheet-editor{height:calc(100vh - 67px);min-height:420px;background:#fff;display:flex;flex-direction:column;overflow:hidden}
+.excel-ribbon{flex:0 0 auto;background:#f7f9fc;border-bottom:1px solid #d9dee7;color:#374151}
+.excel-ribbon-tabs{height:36px;display:flex;align-items:stretch;gap:18px;padding:0 17px;border-bottom:1px solid #e2e6ed;background:#fff}
+.ribbon-tab{display:flex;align-items:center;font-size:11px;color:#667085;padding:0 3px}
+.ribbon-tab.active{color:#237447;border-bottom:2px solid #16834a;font-weight:800}
+.ribbon-note{margin-left:auto;align-self:center;font-size:10px;color:#98a1ae}
+.excel-ribbon-tools{display:flex;align-items:stretch;gap:0;min-height:76px;padding:7px 10px}
+.ribbon-group{min-width:125px;display:flex;align-items:center;align-content:center;justify-content:center;gap:6px;flex-wrap:wrap;padding:3px 12px;border-right:1px solid #e1e5eb;position:relative}
+.ribbon-group:first-child{min-width:160px}
+.ribbon-group:last-child{border-right:0}
+.ribbon-caption{width:100%;text-align:center;color:#8b95a4;font-size:9px;margin-top:auto}
+.ribbon-button{background:transparent;border:1px solid transparent;border-radius:4px;padding:7px 9px;color:#354052;font-size:10px}
+.ribbon-button:hover{background:#edf2f7;border-color:#d8dee8}
+.ribbon-select{height:29px;min-width:120px;background:#fff;border:1px solid #cfd5df;border-radius:4px;padding:0 8px;font-size:11px;color:#354052}
+.formula-bar{height:38px;flex:0 0 auto;border-bottom:1px solid #dfe3e9;display:flex;align-items:center;gap:8px;padding:4px 10px;background:#fff}
+.cell-name-box{width:76px;height:27px;border:1px solid #cfd5df;border-radius:3px;text-align:center;font:11px Calibri,Arial,sans-serif;color:#263448}
+.formula-fx{font:italic 600 14px Georgia,serif;color:#6b7280;padding:0 5px}
+.formula-input{height:27px;min-width:0;flex:1;border:1px solid #d8dde5;border-radius:3px;padding:0 9px;font:12px Calibri,Arial,sans-serif;outline:none}
+.formula-input:focus,.cell-name-box:focus{border-color:#23864f;box-shadow:0 0 0 1px #23864f}
+.excel-grid-scroll{flex:1;min-height:0;max-height:none;overflow:auto;border:0;border-radius:0;background:#fff}
+#sheetTable.excel-grid{border-collapse:separate;border-spacing:0;table-layout:fixed;min-width:max-content;font:12px Calibri,Arial,sans-serif;color:#202936}
+#sheetTable.excel-grid th,#sheetTable.excel-grid td{box-sizing:border-box;border:0;border-right:1px solid #e5e8ed;border-bottom:1px solid #e5e8ed;height:24px;padding:2px 6px;white-space:nowrap;overflow:hidden}
+#sheetTable.excel-grid .corner-cell{position:sticky;top:0;left:0;z-index:5;width:43px;min-width:43px;background:#eef1f5;border-right:1px solid #cfd5df;border-bottom:1px solid #cfd5df}
+#sheetTable.excel-grid .column-heading{position:sticky;top:0;z-index:3;min-width:100px;width:100px;text-align:center;background:#eef1f5;color:#4b5563;font-weight:600;border-right:1px solid #d8dde5;border-bottom:1px solid #c5ccd6}
+#sheetTable.excel-grid .row-heading{position:sticky;left:0;z-index:2;width:43px;min-width:43px;text-align:center;background:#eef1f5;color:#667085;font-weight:500;border-right:1px solid #c5ccd6}
+#sheetTable.excel-grid .excel-cell{width:100px;min-width:100px;max-width:100px;background:#fff;outline:none;cursor:cell}
+#sheetTable.excel-grid .excel-cell:focus{outline:2px solid #16834a;outline-offset:-2px;overflow:visible;position:relative;z-index:1}
+#sheetTable.excel-grid .excel-cell.selected-cell{box-shadow:inset 0 0 0 2px #16834a}
+.sheet-tabs-bar{height:34px;flex:0 0 auto;display:flex;align-items:stretch;gap:5px;background:#f2f4f7;border-top:1px solid #d8dde5;padding:0 10px}
+.sheet-add-button{align-self:center;width:24px;height:24px;border:0;border-radius:4px;background:transparent;color:#237447;font-size:18px}
+.sheet-add-button:hover{background:#e3e9e4}
+.sheet-tabs{display:flex;align-items:stretch;gap:2px;overflow-x:auto}
+.sheet-tab{border:0;border-right:1px solid #dce1e8;background:transparent;padding:0 17px;color:#647084;font:11px Calibri,Arial,sans-serif;white-space:nowrap}
+.sheet-tab.active{background:#fff;color:#237447;border-top:2px solid #16834a;font-weight:700}
+.sheet-status{margin-left:auto;align-self:center;color:#8993a2;font-size:10px;white-space:nowrap}
+@media(max-width:760px){
+  .spreadsheet-editor{height:calc(100vh - 62px)}
+  .excel-ribbon-tools{overflow-x:auto;justify-content:flex-start}
+  .ribbon-group{min-width:110px;padding:2px 7px}
+  .ribbon-group:first-child{min-width:140px}
+  .sheet-tab{padding:0 11px}
+  .cell-name-box{width:62px}
+}
