@@ -96,13 +96,45 @@
     </div>
     <article id="documentEditor" class="document-editor hidden" contenteditable="true" spellcheck="true"></article>
     <section id="spreadsheetEditor" class="spreadsheet-editor hidden">
-      <div class="sheet-toolbar">
-        <span>Edit any cell. Export your sheet as CSV.</span>
-        <button class="button secondary small" id="addRow" type="button">＋ Row</button>
-        <button class="button secondary small" id="addColumn" type="button">＋ Column</button>
-        <button class="button secondary small" id="exportCsv" type="button">↓ Export CSV</button>
+      <div class="excel-ribbon">
+        <div class="excel-ribbon-tabs"><span class="ribbon-tab active">Home</span><span class="ribbon-tab">Insert</span><span class="ribbon-tab">Data</span><span class="ribbon-tab">View</span><span class="ribbon-note">Workbook editor</span></div>
+        <div class="excel-ribbon-tools">
+          <div class="ribbon-group">
+            <button class="ribbon-button" id="cutCell" type="button" title="Cut selected cell">✂ Cut</button>
+            <button class="ribbon-button" id="copyCell" type="button" title="Copy selected cell">▢ Copy</button>
+            <button class="ribbon-button" id="pasteCell" type="button" title="Paste clipboard into selected cell">▣ Paste</button>
+            <span class="ribbon-caption">Clipboard</span>
+          </div>
+          <div class="ribbon-group">
+            <button class="ribbon-button format-button" id="boldCell" type="button" title="Toggle bold"><b>B</b></button>
+            <button class="ribbon-button format-button" id="italicCell" type="button" title="Toggle italic"><i>I</i></button>
+            <button class="ribbon-button format-button" id="underlineCell" type="button" title="Toggle underline"><u>U</u></button>
+            <select id="fontSizeSelect" class="ribbon-select" aria-label="Font size"><option>10</option><option selected>11</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option></select>
+            <span class="ribbon-caption">Font</span>
+          </div>
+          <div class="ribbon-group">
+            <button class="ribbon-button" id="addRow" type="button">＋ Row</button>
+            <button class="ribbon-button" id="addColumn" type="button">＋ Column</button>
+            <button class="ribbon-button" id="exportCsv" type="button">↓ CSV</button>
+            <span class="ribbon-caption">Cells & export</span>
+          </div>
+          <div class="ribbon-group">
+            <button class="ribbon-button" id="downloadXlsx" type="button">↓ Excel (.xlsx)</button>
+            <span class="ribbon-caption">Export workbook</span>
+          </div>
+        </div>
       </div>
-      <div class="table-scroll"><table id="sheetTable"></table></div>
+      <div class="formula-bar">
+        <input id="cellNameBox" class="cell-name-box" value="A1" aria-label="Cell reference">
+        <span class="formula-fx">fx</span>
+        <input id="formulaInput" class="formula-input" placeholder="Enter a value or formula, e.g. =SUM(A1:A5)" aria-label="Formula bar">
+      </div>
+      <div class="table-scroll excel-grid-scroll"><table id="sheetTable" class="excel-grid"></table></div>
+      <div class="sheet-tabs-bar">
+        <button class="sheet-add-button" id="addSheet" type="button" title="Add worksheet">＋</button>
+        <div id="sheetTabs" class="sheet-tabs"></div>
+        <span class="sheet-status" id="sheetStatus">Ready</span>
+      </div>
     </section>
   </div>
 
@@ -129,7 +161,7 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>\n  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="./static/config.js"></script>
   <script src="./static/supabase-app.js"></script>
 </body>
