@@ -483,7 +483,7 @@
       cell.f = value.slice(1);
       cell.t = "n";
       worksheet[address] = cell;
-    } else if (/^-?(?:\d+\\.?\d*|\\.\d+)$/.test(value.trim())) {
+    } else if (value.trim() !== "" && Number.isFinite(Number(value.trim()))) {
       cell.t = "n";
       cell.v = Number(value);
       worksheet[address] = cell;
@@ -617,7 +617,7 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = ($("#editorName").value.replace(/\\.[^.]+$/, "") || "spreadsheet") + ".csv";
+    link.download = (stripSpreadsheetExtension($("#editorName").value) || "spreadsheet") + ".csv";
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -632,7 +632,7 @@
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       let name = $("#editorName").value.trim() || "Workbook";
-      name = name.replace(/\\.(xls|xlsx|csv)$/i, "") + ".xlsx";
+      name = stripSpreadsheetExtension(name) + ".xlsx";
       link.href = url;
       link.download = name;
       link.click();
@@ -689,12 +689,12 @@
       const worksheet = activeWorksheet();
       const csv = XLSX.utils.sheet_to_csv(worksheet);
       outputBlob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
-      outputName = enteredName.replace(/\\.(xls|xlsx|csv)$/i, "") + ".csv";
+      outputName = stripSpreadsheetExtension(enteredName) + ".csv";
       outputMime = "text/csv";
     } else {
       const bytes = XLSX.write(state.workbook, { bookType: "xlsx", type: "array", compression: true });
       outputBlob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-      outputName = enteredName.replace(/\\.(xls|xlsx|csv)$/i, "") + ".xlsx";
+      outputName = stripSpreadsheetExtension(enteredName) + ".xlsx";
       outputMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     }
 
@@ -794,8 +794,9 @@
     else { notify("Item deleted"); loadItems(); }
   }
 
+  function stripSpreadsheetExtension(name) { const dot = name.lastIndexOf("."); return dot > 0 ? name.slice(0, dot) : name; }
   function safeFileName(name) {
-    return name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^\\.+/, "").slice(-150) || "upload";
+    let safe = name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(-150); while (safe.startsWith(".")) safe = safe.slice(1); return safe || "upload";
   }
 
   async function uploadFiles(files) {
