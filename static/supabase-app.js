@@ -187,7 +187,7 @@
     if(e)toast(e.message,true);else{toast("Deleted");loadItems();}
   }
 
-  function safeName(n){return n.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g,"_").replace(/^\\.+/,"").slice(-150)||"upload";}
+  function safeName(n){return n.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g,"_").replace(/^\.+/,"").slice(-150)||"upload";}
   async function uploadFiles(files){
     for(const f of files){
       const ext=(f.name.split(".").pop()||"").toLowerCase();
@@ -236,9 +236,9 @@
   $("#addRow").onclick=()=>{state.sheet.push(Array(state.sheet[0]?.length||6).fill(""));renderSheet();markDirty(true);};
   $("#addColumn").onclick=()=>{state.sheet.forEach(r=>r.push(""));renderSheet();markDirty(true);};
   $("#exportCsv").onclick=()=>{
-    const csv=state.sheet.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\\r\\n");
+    const csv=state.sheet.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
     const url=URL.createObjectURL(new Blob(["\\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
-    const a=document.createElement("a");a.href=url;a.download=(state.item?.name||"spreadsheet").replace(/\\.[^.]+$/,"")+".csv";a.click();URL.revokeObjectURL(url);
+    const a=document.createElement("a");a.href=url;a.download=(state.item?.name||"spreadsheet").replace(/\.[^.]+$/,"")+".csv";a.click();URL.revokeObjectURL(url);
   };
   $("#closePreview").onclick=closePreview;$("#previewDialog").onclick=e=>{if(e.target===$("#previewDialog"))closePreview();};
   $("#downloadPreview").onclick=()=>{if(!state.blobUrl)return;const a=document.createElement("a");a.href=state.blobUrl;a.download=$("#previewName").textContent;a.click();};
